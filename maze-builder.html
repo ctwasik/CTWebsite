@@ -1,0 +1,1182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Maze Builder</title>
+<style>
+  /* ============================================================
+     THEME VARIABLES
+     Change these to re-skin the whole app (dark mode by default).
+     ============================================================ */
+  :root {
+    --bg: #121417;
+    --panel: #1b1f24;
+    --panel-border: #2a2f36;
+    --text: #e6e8eb;
+    --text-dim: #9aa3ad;
+    --accent: #5b9dfd;
+    --accent-dim: #3a5f96;
+    --wall: #2a2f36;         /* unfilled / blocked cell */
+    --open: #e6e8eb;         /* filled / walkable path cell */
+    --start: #4caf50;
+    --end: #f44336;
+    --path-highlight: #ffd54f;
+    --danger: #f44336;
+    --success: #4caf50;
+    --radius: 8px;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 16px 60px;
+  }
+
+  h1 {
+    font-size: 22px;
+    font-weight: 600;
+    margin: 0 0 4px;
+  }
+
+  .subtitle {
+    color: var(--text-dim);
+    font-size: 13px;
+    margin-bottom: 20px;
+  }
+
+  /* ---------- Control panel ---------- */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    align-items: flex-end;
+    width: 100%;
+    max-width: 900px;
+    margin-bottom: 18px;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .field label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    color: var(--text-dim);
+  }
+
+  input[type="number"] {
+    width: 72px;
+    background: var(--bg);
+    border: 1px solid var(--panel-border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 14px;
+  }
+
+  button {
+    cursor: pointer;
+    border: 1px solid var(--panel-border);
+    background: var(--bg);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 8px 14px;
+    font-size: 13px;
+    transition: background .15s, border-color .15s, transform .05s;
+  }
+
+  button:hover { border-color: var(--accent); }
+  button:active { transform: scale(0.97); }
+
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #0a0a0a;
+    font-weight: 600;
+  }
+  button.primary:hover { background: var(--accent-dim); }
+
+  /* Mode buttons show which tool is active */
+  .mode-group { display: flex; gap: 6px; }
+  button.mode-btn.active {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .mode-btn .swatch {
+    display: inline-block;
+    width: 10px; height: 10px;
+    border-radius: 2px;
+    margin-right: 6px;
+    vertical-align: middle;
+  }
+
+  /* ---------- Status banner ---------- */
+  .status {
+    width: 100%;
+    max-width: 900px;
+    padding: 10px 14px;
+    border-radius: var(--radius);
+    font-size: 13px;
+    margin-bottom: 14px;
+    display: none;
+    border: 1px solid transparent;
+  }
+  .status.show { display: block; }
+  .status.ok   { background: rgba(76,175,80,.12); color: var(--success); border-color: var(--success); }
+  .status.bad  { background: rgba(244,67,54,.12); color: var(--danger); border-color: var(--danger); }
+  .status.info { background: rgba(91,157,253,.12); color: var(--accent); border-color: var(--accent); }
+
+  /* ---------- Grid ---------- */
+  .grid-wrap {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--radius);
+    padding: 14px;
+    max-width: 100%;
+    overflow: auto;
+  }
+
+  #grid {
+    display: grid;
+    gap: 2px;
+    user-select: none;   /* stop text/cell selection while dragging */
+    touch-action: none;  /* stop scrolling/zooming so touch-drag paints instead */
+  }
+
+  .cell {
+    width: 26px;
+    height: 26px;
+    background: var(--wall);
+    border-radius: 3px;
+    cursor: pointer;
+    transition: background .1s;
+  }
+  .cell:hover { outline: 1px solid var(--accent); }
+  .cell.open  { background: var(--open); }
+  .cell.start { background: var(--start); }
+  .cell.end   { background: var(--end); }
+  .cell.solved { background: var(--path-highlight) !important; }
+  .cell.attempt { background: var(--accent) !important; }
+
+  button:disabled,
+  input:disabled {
+    opacity: .4;
+    cursor: not-allowed;
+  }
+
+  /* ---------- Legend ---------- */
+  .legend {
+    display: flex;
+    gap: 18px;
+    flex-wrap: wrap;
+    margin-top: 14px;
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+  .legend span { display: flex; align-items: center; gap: 6px; }
+  .legend i {
+    width: 12px; height: 12px;
+    border-radius: 3px;
+    display: inline-block;
+  }
+
+  /* ---------- View / library tab nav ---------- */
+  .view-nav, .lib-tabs {
+    display: flex;
+    gap: 8px;
+    width: 100%;
+    max-width: 900px;
+    margin-bottom: 16px;
+  }
+  button.nav-btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #0a0a0a;
+    font-weight: 600;
+  }
+
+  /* ---------- Saved-maze library ---------- */
+  #libraryView { width: 100%; max-width: 900px; }
+  .lib-note {
+    font-size: 12px;
+    color: var(--text-dim);
+    margin: -8px 0 16px;
+  }
+  .lib-group { margin-bottom: 24px; }
+  .lib-group h3 {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    color: var(--text-dim);
+    margin: 0 0 10px;
+  }
+  .lib-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 12px;
+  }
+  .lib-card {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .lib-card-title { font-weight: 600; font-size: 14px; word-break: break-word; }
+  .lib-card-meta { font-size: 11px; color: var(--text-dim); }
+  .lib-card-actions { display: flex; gap: 8px; margin-top: 2px; }
+  .lib-card-actions button { flex: 1; font-size: 12px; padding: 6px 8px; }
+  .lib-empty { color: var(--text-dim); font-size: 13px; }
+
+  /* ---------- Save-maze modal ---------- */
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, .6);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 50;
+  }
+  .modal-overlay.show { display: flex; }
+  .modal {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--radius);
+    padding: 20px;
+    width: 100%;
+    max-width: 380px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .modal h3 { margin: 0; font-size: 16px; }
+  .modal input[type="text"] {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--panel-border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 14px;
+  }
+  .modal-note { font-size: 12px; color: var(--text-dim); margin: 0; }
+  .modal-error { font-size: 12px; color: var(--danger); margin: 0; min-height: 14px; }
+  .modal-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+</style>
+</head>
+<body>
+
+  <h1>Maze Builder</h1>
+  <div class="subtitle">Pick a grid size, draw your path, mark start &amp; end, then validate.</div>
+
+  <!-- ============================================================
+       TOP-LEVEL VIEW SWITCHER: Builder vs. saved-maze Library
+       ============================================================ -->
+  <div class="view-nav">
+    <button class="nav-btn active" id="navBuilderBtn">🧱 Builder</button>
+    <button class="nav-btn" id="navLibraryBtn">📚 Saved Mazes</button>
+  </div>
+
+  <div id="builderView">
+
+  <!-- ============================================================
+       CONTROL PANEL
+       ============================================================ -->
+  <div class="panel">
+
+    <div class="field">
+      <label for="widthInput">Width (cols)</label>
+      <input type="number" id="widthInput" min="4" max="60" value="15" />
+    </div>
+
+    <div class="field">
+      <label for="heightInput">Height (rows)</label>
+      <input type="number" id="heightInput" min="4" max="60" value="15" />
+    </div>
+
+    <button class="primary" id="newGridBtn">New Grid</button>
+    <button id="clearBtn">Clear Path</button>
+    <button id="randomBtn">🎲 Random Maze</button>
+
+    <div class="field">
+      <label>Tool</label>
+      <div class="mode-group">
+        <button class="mode-btn active" data-mode="draw">
+          <span class="swatch" style="background:var(--open)"></span>Draw Path
+        </button>
+        <button class="mode-btn" data-mode="start">
+          <span class="swatch" style="background:var(--start)"></span>Set Start
+        </button>
+        <button class="mode-btn" data-mode="end">
+          <span class="swatch" style="background:var(--end)"></span>Set End
+        </button>
+      </div>
+    </div>
+
+    <button class="primary" id="validateBtn" style="margin-left:auto;">Validate Maze</button>
+    <button id="freezeBtn">🧊 Freeze &amp; Solve</button>
+    <button id="resetAttemptBtn" disabled>Reset Attempt</button>
+    <button id="saveBtn">💾 Save Maze</button>
+  </div>
+
+  <!-- Feedback message from validation -->
+  <div class="status" id="status"></div>
+
+  <!-- ============================================================
+       THE GRID ITSELF (built dynamically in JS)
+       ============================================================ -->
+  <div class="grid-wrap">
+    <div id="grid"></div>
+  </div>
+
+  <div class="legend">
+    <span><i style="background:var(--wall)"></i> Blocked</span>
+    <span><i style="background:var(--open)"></i> Path (open)</span>
+    <span><i style="background:var(--start)"></i> Start</span>
+    <span><i style="background:var(--end)"></i> End</span>
+    <span><i style="background:var(--path-highlight)"></i> Solved route</span>
+    <span><i style="background:var(--accent)"></i> Your attempt (Freeze &amp; Solve)</span>
+  </div>
+
+  </div> <!-- /#builderView -->
+
+  <!-- ============================================================
+       SAVED-MAZE LIBRARY (second "page" — a view, not a new HTML file)
+       ============================================================ -->
+  <div id="libraryView" style="display:none;">
+    <div class="lib-tabs">
+      <button class="nav-btn active" id="libTabPersonal">💻 Personal</button>
+      <button class="nav-btn" id="libTabCommunity">🌐 Community</button>
+    </div>
+    <p class="lib-note" id="libraryNote">Personal mazes are saved to this device/account only you can see.</p>
+    <div id="libraryContent"><p class="lib-empty">Loading…</p></div>
+  </div>
+
+  <!-- ============================================================
+       SAVE-MAZE MODAL
+       ============================================================ -->
+  <div class="modal-overlay" id="saveModalOverlay">
+    <div class="modal">
+      <h3>Save this maze</h3>
+      <div class="field">
+        <label for="mazeNameInput">Name</label>
+        <input type="text" id="mazeNameInput" maxlength="60" placeholder="e.g. Tricky 20 &times; 20" />
+      </div>
+      <p class="modal-note">Personal saves stay on this device/account. Community saves are visible to everyone using this app.</p>
+      <p class="modal-error" id="saveModalError"></p>
+      <div class="modal-actions">
+        <button class="primary" id="savePersonalBtn">💻 Save Personally</button>
+        <button class="primary" id="saveCommunityBtn">🌐 Save to Community</button>
+        <button id="saveCancelBtn">Cancel</button>
+      </div>
+    </div>
+  </div>
+<script>
+/* ================================================================
+   MAZE BUILDER — APPLICATION LOGIC
+   ----------------------------------------------------------------
+   Data model:
+     - `cols`, `rows`      : current grid dimensions
+     - `cellState[r][c]`   : 'wall' | 'open'   (is this cell part of the path?)
+     - `start`, `end`      : {r, c} or null    (selected start/end coordinates)
+     - `mode`               'draw' | 'start' | 'end'  (what a click does)
+   The grid is rendered as a CSS Grid of <div class="cell"> elements.
+   Validation runs a breadth-first search (BFS) over 4-directionally
+   connected 'open' cells from `start` to `end`.
+   ================================================================ */
+
+// ---- DOM references ----
+const gridEl        = document.getElementById('grid');
+const widthInput     = document.getElementById('widthInput');
+const heightInput    = document.getElementById('heightInput');
+const newGridBtn     = document.getElementById('newGridBtn');
+const clearBtn       = document.getElementById('clearBtn');
+const randomBtn      = document.getElementById('randomBtn');
+const freezeBtn       = document.getElementById('freezeBtn');
+const resetAttemptBtn = document.getElementById('resetAttemptBtn');
+const validateBtn    = document.getElementById('validateBtn');
+const statusEl       = document.getElementById('status');
+const modeButtons    = document.querySelectorAll('.mode-btn');
+const saveBtn         = document.getElementById('saveBtn');
+
+// View-switching + library + save-modal DOM references
+const builderView       = document.getElementById('builderView');
+const libraryView        = document.getElementById('libraryView');
+const navBuilderBtn      = document.getElementById('navBuilderBtn');
+const navLibraryBtn      = document.getElementById('navLibraryBtn');
+const libTabPersonalBtn  = document.getElementById('libTabPersonal');
+const libTabCommunityBtn = document.getElementById('libTabCommunity');
+const libraryContent     = document.getElementById('libraryContent');
+const libraryNote        = document.getElementById('libraryNote');
+const saveModalOverlay   = document.getElementById('saveModalOverlay');
+const mazeNameInput      = document.getElementById('mazeNameInput');
+const saveModalError     = document.getElementById('saveModalError');
+const savePersonalBtn    = document.getElementById('savePersonalBtn');
+const saveCommunityBtn   = document.getElementById('saveCommunityBtn');
+const saveCancelBtn      = document.getElementById('saveCancelBtn');
+
+// ---- App state ----
+let cols = parseInt(widthInput.value, 10);
+let rows = parseInt(heightInput.value, 10);
+let cellState = [];      // cellState[r][c] = 'wall' | 'open'
+let start = null;        // { r, c }
+let end   = null;        // { r, c }
+let mode  = 'draw';      // 'draw' | 'start' | 'end'
+let isDragging = false;  // true while the mouse button is held down over the grid
+let dragPaintValue = 'open'; // the state ('open'/'wall') being painted during this drag
+let frozen = false;      // true once the maze is locked for solving
+let userPath = [];       // the trail of {r,c} cells the user has clicked while solving
+let libraryShared = false; // false = Personal tab, true = Community tab
+
+/**
+ * Build a brand-new grid, wiping any existing path/start/end.
+ * Default state: every cell is a 'wall' (blocked) — the user
+ * "fills in" cells to carve a path, per the requested behavior.
+ */
+function buildGrid(newCols, newRows) {
+  cols = newCols;
+  rows = newRows;
+  start = null;
+  end = null;
+
+  // Initialize state array
+  cellState = Array.from({ length: rows }, () => Array(cols).fill('wall'));
+
+  // Set CSS grid geometry to match dimensions
+  gridEl.style.gridTemplateColumns = `repeat(${cols}, 26px)`;
+  gridEl.style.gridTemplateRows = `repeat(${rows}, 26px)`;
+
+  // Build DOM cells
+  gridEl.innerHTML = '';
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cellDiv = document.createElement('div');
+      cellDiv.className = 'cell';
+      cellDiv.dataset.r = r;
+      cellDiv.dataset.c = c;
+      // mousedown starts the interaction (and starts a drag for the draw tool);
+      // mouseenter continues painting as the mouse moves while the button is held.
+      cellDiv.addEventListener('mousedown', (e) => handleCellMouseDown(r, c, e));
+      cellDiv.addEventListener('mouseenter', () => handleCellMouseEnter(r, c));
+      // Touch equivalent of mousedown. touchmove is handled at the document
+      // level below, since a moving finger doesn't fire per-cell events.
+      cellDiv.addEventListener('touchstart', (e) => handleCellMouseDown(r, c, e), { passive: false });
+      gridEl.appendChild(cellDiv);
+    }
+  }
+
+  hideStatus();
+}
+
+/** Look up the DOM element for a given (row, col). */
+function getCellEl(r, c) {
+  // Cells are appended row-major, so index = r * cols + c
+  return gridEl.children[r * cols + c];
+}
+
+/**
+ * Re-render every cell's CSS class based on current state
+ * (wall / open / start / end). Called after any state change.
+ */
+function renderGrid() {
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const el = getCellEl(r, c);
+      el.classList.remove('open', 'start', 'end', 'solved', 'attempt');
+      if (cellState[r][c] === 'open') el.classList.add('open');
+      if (start && start.r === r && start.c === c) el.classList.add('start');
+      if (end && end.r === r && end.c === c) el.classList.add('end');
+    }
+  }
+
+  // While solving, overlay the user's current trail (skip start/end so
+  // those colors stay visible).
+  if (frozen) {
+    for (const { r, c } of userPath) {
+      if ((start && r === start.r && c === start.c) || (end && r === end.r && c === end.c)) continue;
+      getCellEl(r, c).classList.add('attempt');
+    }
+  }
+}
+
+/**
+ * Directly set a single cell's state and re-render.
+ * Shared by click and drag-paint code paths.
+ */
+function setCell(r, c, value) {
+  cellState[r][c] = value;
+  hideStatus();
+  renderGrid();
+}
+
+/**
+ * mousedown on a cell — behavior depends on the active tool (`mode`).
+ * For the 'draw' tool this also kicks off a drag: whatever state we
+ * paint this first cell to (open/wall) is the state every cell the
+ * mouse subsequently enters will be painted to, until mouseup.
+ */
+function handleCellMouseDown(r, c, e) {
+  e.preventDefault(); // stop the browser from starting a text/image drag-select
+
+  if (frozen) {
+    isDragging = true; // lets dragging across cells extend the solve trail too
+    handleSolveClick(r, c);
+    return;
+  }
+
+  if (mode === 'draw') {
+    isDragging = true;
+    dragPaintValue = cellState[r][c] === 'open' ? 'wall' : 'open';
+    setCell(r, c, dragPaintValue);
+  } else if (mode === 'start') {
+    start = { r, c };
+    setCell(r, c, 'open'); // start must be walkable
+    setMode('end'); // immediately let the user place the End point next
+  } else if (mode === 'end') {
+    end = { r, c };
+    setCell(r, c, 'open'); // end must be walkable
+    setMode('draw'); // back to the everyday drawing tool
+  }
+}
+
+/**
+ * mouseenter on a cell while dragging — only the 'draw' tool paints
+ * continuously; Start/End are single-cell selections so they ignore this.
+ */
+function handleCellMouseEnter(r, c) {
+  if (frozen) {
+    if (isDragging) handleSolveClick(r, c); // dragging across cells extends the trail
+    return;
+  }
+  if (isDragging && mode === 'draw') {
+    setCell(r, c, dragPaintValue);
+  }
+}
+
+// Releasing the mouse button anywhere on the page ends the current drag,
+// even if the cursor leaves the grid before the button comes up.
+document.addEventListener('mouseup', () => { isDragging = false; });
+
+// ---- Touch support ----
+// A moving finger doesn't trigger each cell's mouseenter, so instead we
+// look up which element is currently under the touch point ourselves.
+document.addEventListener('touchmove', (e) => {
+  if (!isDragging) return;
+  if (!frozen && mode !== 'draw') return; // only draw and solve modes drag-continue
+  e.preventDefault(); // stop the page from scrolling while painting/solving
+
+  const touch = e.touches[0];
+  const el = document.elementFromPoint(touch.clientX, touch.clientY);
+  if (!el || !el.classList.contains('cell')) return;
+
+  const r = parseInt(el.dataset.r, 10);
+  const c = parseInt(el.dataset.c, 10);
+  handleCellMouseEnter(r, c);
+}, { passive: false });
+
+document.addEventListener('touchend', () => { isDragging = false; });
+
+/** Wipe the path but keep the current grid dimensions. */
+function clearPath() {
+  cellState = Array.from({ length: rows }, () => Array(cols).fill('wall'));
+  start = null;
+  end = null;
+  hideStatus();
+  renderGrid();
+}
+
+/**
+ * Breadth-first search from `start` to `end` over 'open' cells.
+ * Returns the ordered list of {r,c} path cells if reachable,
+ * or null if no path exists.
+ */
+function findPath() {
+  if (!start || !end) return null;
+
+  const visited = Array.from({ length: rows }, () => Array(cols).fill(false));
+  const cameFrom = new Map(); // "r,c" -> previous {r,c}
+  const key = (r, c) => `${r},${c}`;
+
+  const queue = [start];
+  visited[start.r][start.c] = true;
+
+  const deltas = [[1,0], [-1,0], [0,1], [0,-1]]; // 4-directional movement
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+
+    if (current.r === end.r && current.c === end.c) {
+      // Reconstruct path by walking cameFrom back to start
+      const path = [current];
+      let k = key(current.r, current.c);
+      while (cameFrom.has(k)) {
+        const prev = cameFrom.get(k);
+        path.push(prev);
+        k = key(prev.r, prev.c);
+      }
+      return path.reverse();
+    }
+
+    for (const [dr, dc] of deltas) {
+      const nr = current.r + dr;
+      const nc = current.c + dc;
+      const inBounds = nr >= 0 && nr < rows && nc >= 0 && nc < cols;
+      if (!inBounds) continue;
+      if (visited[nr][nc]) continue;
+      if (cellState[nr][nc] !== 'open') continue; // walls block movement
+
+      visited[nr][nc] = true;
+      cameFrom.set(key(nr, nc), current);
+      queue.push({ r: nr, c: nc });
+    }
+  }
+
+  return null; // no path found
+}
+
+/** Run validation, show a status message, and highlight the route if found. */
+function validateMaze() {
+  renderGrid(); // clear any previous highlight
+
+  if (!start) return showStatus('bad', 'Please set a Start cell first.');
+  if (!end)   return showStatus('bad', 'Please set an End cell first.');
+
+  const path = findPath();
+
+  if (!path) {
+    showStatus('bad', 'No valid path exists between Start and End.');
+    return;
+  }
+
+  // Highlight the solved route (skip start/end so their colors still show)
+  for (const { r, c } of path) {
+    if ((r === start.r && c === start.c) || (r === end.r && c === end.c)) continue;
+    getCellEl(r, c).classList.add('solved');
+  }
+
+  showStatus('ok', `Valid path found! Length: ${path.length} cells.`);
+}
+
+function showStatus(kind, message) {
+  statusEl.textContent = message;
+  statusEl.className = `status show ${kind}`;
+}
+
+function hideStatus() {
+  statusEl.className = 'status';
+}
+
+/**
+ * Generate a random maze that is *guaranteed* to have a valid path,
+ * using a recursive-backtracker carve (a classic maze algorithm) with
+ * two twists that make the result meaningfully harder to solve:
+ *
+ *   1. TURN BIAS — when carving, a move that turns is weighted several
+ *      times more likely than one that continues straight ahead. Left
+ *      unbiased, recursive-backtracker mazes still contain long, easy
+ *      -to-scan straight corridors; discouraging (not forbidding) that
+ *      keeps the maze twisty and harder to read at a glance.
+ *   2. FARTHEST-APART START/END — rather than fixed corners, Start and
+ *      End are chosen as the two most distant cells in the maze (found
+ *      via a standard double-BFS "tree diameter" search). Since the
+ *      carve produces a spanning tree (exactly one path between any
+ *      two cells), this guarantees the longest possible solution route
+ *      the grid can offer, instead of whatever corner-to-corner
+ *      distance happens to be.
+ *
+ * For very small grids (fewer than 3 rows or cols) there's no room for
+ * that pattern, so we just fall back to opening every cell.
+ */
+function generateRandomMaze() {
+  if (rows < 3 || cols < 3) {
+    cellState = Array.from({ length: rows }, () => Array(cols).fill('open'));
+    start = { r: 0, c: 0 };
+    end = { r: rows - 1, c: cols - 1 };
+    enterSolveMode('New maze generated — try to solve it!');
+    return;
+  }
+
+  // Start from an all-wall grid and carve paths out of it.
+  cellState = Array.from({ length: rows }, () => Array(cols).fill('wall'));
+  const visited = Array.from({ length: rows }, () => Array(cols).fill(false));
+
+  const nodeNeighbors = (r, c) => {
+    // Each entry also carries the (dr, dc) direction, so the carve loop
+    // below can tell whether a candidate move continues straight or turns.
+    const deltas = [[-2, 0], [2, 0], [0, -2], [0, 2]];
+    const result = [];
+    for (const [dr, dc] of deltas) {
+      const nr = r + dr, nc = c + dc;
+      if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) result.push({ nr, nc, dr, dc });
+    }
+    return result;
+  };
+
+  // Iterative DFS (a plain stack) so large grids don't blow the call stack.
+  // Each stack entry remembers the direction it was reached from, so the
+  // turn-bias below has something to compare the next move against.
+  const stack = [{ r: 0, c: 0, dir: null }];
+  visited[0][0] = true;
+  cellState[0][0] = 'open';
+
+  while (stack.length > 0) {
+    const { r, c, dir } = stack[stack.length - 1];
+    const options = nodeNeighbors(r, c).filter(o => !visited[o.nr][o.nc]);
+
+    if (options.length === 0) {
+      stack.pop(); // dead end — backtrack
+      continue;
+    }
+
+    // Weighted random pick: turning is 3x as likely as continuing in the
+    // same direction we just arrived from (when that choice exists).
+    const weighted = [];
+    for (const opt of options) {
+      const isStraightContinuation = dir && opt.dr === dir[0] && opt.dc === dir[1];
+      const weight = isStraightContinuation ? 1 : 3;
+      for (let i = 0; i < weight; i++) weighted.push(opt);
+    }
+    const choice = weighted[Math.floor(Math.random() * weighted.length)];
+
+    const wr = (r + choice.nr) / 2, wc = (c + choice.nc) / 2; // wall cell between them
+    cellState[wr][wc] = 'open';
+    cellState[choice.nr][choice.nc] = 'open';
+    visited[choice.nr][choice.nc] = true;
+    stack.push({ r: choice.nr, c: choice.nc, dir: [choice.dr, choice.dc] });
+  }
+
+  /**
+   * Standard "tree diameter" trick: a BFS from any node finds one end
+   * of the longest path in the tree; a second BFS from *that* node
+   * finds the true other end. Works exactly (not just approximately)
+   * because our carve never creates loops.
+   */
+  function farthestCellFrom(fromR, fromC) {
+    const dist = Array.from({ length: rows }, () => Array(cols).fill(-1));
+    dist[fromR][fromC] = 0;
+    const queue = [[fromR, fromC]];
+    let best = { r: fromR, c: fromC, dist: 0 };
+    const deltas = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+    while (queue.length > 0) {
+      const [r, c] = queue.shift();
+      if (dist[r][c] > best.dist) best = { r, c, dist: dist[r][c] };
+      for (const [dr, dc] of deltas) {
+        const nr = r + dr, nc = c + dc;
+        if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+        if (cellState[nr][nc] !== 'open' || dist[nr][nc] !== -1) continue;
+        dist[nr][nc] = dist[r][c] + 1;
+        queue.push([nr, nc]);
+      }
+    }
+    return best;
+  }
+
+  const oneEnd = farthestCellFrom(0, 0);
+  const otherEnd = farthestCellFrom(oneEnd.r, oneEnd.c);
+  start = { r: oneEnd.r, c: oneEnd.c };
+  end = { r: otherEnd.r, c: otherEnd.c };
+
+  // Confirm the maze is actually solvable (the carve algorithm guarantees
+  // this, but we check rather than assume) — then, instead of lingering
+  // on a validation screen, drop straight into Freeze & Solve mode so
+  // it's immediately playable.
+  const path = findPath();
+  if (path) {
+    enterSolveMode('New maze generated — try to solve it!');
+  } else {
+    // Should not happen with this algorithm, but fail gracefully if it does.
+    renderGrid();
+    showStatus('bad', 'Maze generation produced no valid path — try again.');
+  }
+}
+
+
+
+newGridBtn.addEventListener('click', () => {
+  const w = Math.min(60, Math.max(4, parseInt(widthInput.value, 10) || 15));
+  const h = Math.min(60, Math.max(4, parseInt(heightInput.value, 10) || 15));
+  widthInput.value = w;
+  heightInput.value = h;
+  buildGrid(w, h);
+});
+
+clearBtn.addEventListener('click', clearPath);
+randomBtn.addEventListener('click', generateRandomMaze);
+validateBtn.addEventListener('click', validateMaze);
+
+/** Switch the active tool and reflect it in the toolbar's button styling. */
+function setMode(newMode) {
+  mode = newMode;
+  modeButtons.forEach(b => b.classList.toggle('active', b.dataset.mode === newMode));
+}
+
+modeButtons.forEach(btn => {
+  btn.addEventListener('click', () => setMode(btn.dataset.mode));
+});
+
+/* ================================================================
+   FREEZE & SOLVE MODE
+   ----------------------------------------------------------------
+   Locks the maze against edits and lets the user try to trace their
+   own route from Start to End by clicking (or tapping) through
+   adjacent open cells, one step at a time.
+   ================================================================ */
+
+/** Enable/disable every editing control (used while frozen). */
+function setEditingDisabled(disabled) {
+  widthInput.disabled = disabled;
+  heightInput.disabled = disabled;
+  newGridBtn.disabled = disabled;
+  clearBtn.disabled = disabled;
+  randomBtn.disabled = disabled;
+  validateBtn.disabled = disabled;
+  modeButtons.forEach(b => b.disabled = disabled);
+}
+
+/** Enter Freeze & Solve mode, locking edits and starting a fresh trail at Start. */
+function enterSolveMode(message) {
+  frozen = true;
+  userPath = [{ ...start }];
+  freezeBtn.textContent = '🔓 Unfreeze (Edit Mode)';
+  resetAttemptBtn.disabled = false;
+  setEditingDisabled(true);
+  showStatus('info', message);
+  renderGrid(); // re-render clears any leftover 'solved' highlight from validation
+}
+
+/** Leave Freeze & Solve mode and hand editing control back to the user. */
+function exitSolveMode() {
+  frozen = false;
+  userPath = [];
+  freezeBtn.textContent = '🧊 Freeze & Solve';
+  resetAttemptBtn.disabled = true;
+  setEditingDisabled(false);
+  hideStatus();
+  renderGrid();
+}
+
+function toggleFreeze() {
+  if (!frozen) {
+    if (!start || !end) {
+      showStatus('bad', 'Set both a Start and an End cell before freezing the maze.');
+      return;
+    }
+    enterSolveMode('Maze frozen — click a cell next to your trail to move toward the End.');
+  } else {
+    exitSolveMode();
+  }
+}
+
+/**
+ * Handle a click/tap on cell (r, c) while frozen. Valid moves are:
+ *   - an open cell orthogonally adjacent to the end of the current trail
+ *     (extends the trail by one step), or
+ *   - the second-to-last cell in the trail (steps back / undoes a move).
+ * Anything else (walls, non-adjacent cells) is ignored.
+ */
+function handleSolveClick(r, c) {
+  if (cellState[r][c] !== 'open') return; // can't step onto a wall
+
+  const last = userPath[userPath.length - 1];
+
+  // Clicking the cell just before the current one steps back.
+  if (userPath.length >= 2) {
+    const prev = userPath[userPath.length - 2];
+    if (prev.r === r && prev.c === c) {
+      userPath.pop();
+      hideStatus();
+      renderGrid();
+      return;
+    }
+  }
+
+  const isAdjacent = Math.abs(r - last.r) + Math.abs(c - last.c) === 1;
+  const alreadyOnTrail = userPath.some(p => p.r === r && p.c === c);
+  if (!isAdjacent || alreadyOnTrail) return; // not a legal next step
+
+  userPath.push({ r, c });
+  renderGrid();
+
+  if (end && r === end.r && c === end.c) {
+    showStatus('ok', `🎉 Solved! You reached the End in ${userPath.length - 1} moves.`);
+  }
+}
+
+freezeBtn.addEventListener('click', toggleFreeze);
+
+resetAttemptBtn.addEventListener('click', () => {
+  if (!frozen) return;
+  userPath = [{ ...start }];
+  hideStatus();
+  renderGrid();
+});
+
+/* ================================================================
+   VIEW SWITCHING — Builder vs. the saved-maze Library
+   ================================================================ */
+function showBuilderView() {
+  builderView.style.display = '';
+  libraryView.style.display = 'none';
+  navBuilderBtn.classList.add('active');
+  navLibraryBtn.classList.remove('active');
+}
+
+function showLibraryView() {
+  builderView.style.display = 'none';
+  libraryView.style.display = '';
+  navBuilderBtn.classList.remove('active');
+  navLibraryBtn.classList.add('active');
+  renderLibrary(libraryShared); // refresh every time the tab is opened
+}
+
+navBuilderBtn.addEventListener('click', showBuilderView);
+navLibraryBtn.addEventListener('click', showLibraryView);
+
+libTabPersonalBtn.addEventListener('click', () => {
+  libraryShared = false;
+  libTabPersonalBtn.classList.add('active');
+  libTabCommunityBtn.classList.remove('active');
+  libraryNote.textContent = 'Personal mazes are saved to this device/account — only you can see them.';
+  renderLibrary(false);
+});
+
+libTabCommunityBtn.addEventListener('click', () => {
+  libraryShared = true;
+  libTabCommunityBtn.classList.add('active');
+  libTabPersonalBtn.classList.remove('active');
+  libraryNote.textContent = 'Community mazes are visible to everyone using this app.';
+  renderLibrary(true);
+});
+
+/* ================================================================
+   PERSISTENCE
+   ----------------------------------------------------------------
+   Two storage "buckets", chosen by the `shared` flag:
+     - shared = false → Personal (this device/account only)
+     - shared = true  → Community (visible to everyone using this app)
+   Each bucket keeps:
+     - a single 'maze-index' key: a JSON array of lightweight metadata
+       ({id, name, cols, rows, savedAt}) — cheap to fetch for the
+       library list view.
+     - one 'maze:<id>' key per saved maze holding the full record
+       (grid dimensions, cell layout, start/end) — only fetched when
+       that specific maze is actually loaded.
+   ================================================================ */
+
+/** Read the metadata index for a bucket. Returns [] if none exists yet. */
+async function getMazeIndex(shared) {
+  try {
+    const res = await window.storage.get('maze-index', shared);
+    return res ? JSON.parse(res.value) : [];
+  } catch (err) {
+    return []; // no index saved yet in this bucket
+  }
+}
+
+/** Persist an updated metadata index for a bucket. */
+async function setMazeIndex(shared, index) {
+  await window.storage.set('maze-index', JSON.stringify(index), shared);
+}
+
+/** Save the maze currently on the grid into the given bucket. */
+async function saveCurrentMaze(name, shared) {
+  const id = 'm_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+  const record = {
+    id,
+    name: name || `Untitled ${cols}\u00d7${rows} maze`,
+    cols, rows,
+    cellState, start, end,
+    savedAt: Date.now(),
+  };
+
+  try {
+    await window.storage.set('maze:' + id, JSON.stringify(record), shared);
+    const index = await getMazeIndex(shared);
+    index.push({ id, name: record.name, cols, rows, savedAt: record.savedAt });
+    await setMazeIndex(shared, index);
+
+    closeSaveModal();
+    showStatus('ok', `Saved "${record.name}" to ${shared ? 'Community' : 'your device'}.`);
+  } catch (err) {
+    console.error('Failed to save maze:', err);
+    saveModalError.textContent = 'Could not save the maze — please try again.';
+  }
+}
+
+/** Fetch and load a single saved maze back into the builder, then let it be solved. */
+async function loadSavedMaze(id, shared) {
+  try {
+    const res = await window.storage.get('maze:' + id, shared);
+    if (!res) {
+      showStatus('bad', 'That saved maze could not be found — it may have been deleted.');
+      return;
+    }
+    const record = JSON.parse(res.value);
+
+    buildGrid(record.cols, record.rows); // resets the DOM + state to the saved size
+    cellState = record.cellState;
+    start = record.start;
+    end = record.end;
+    widthInput.value = record.cols;
+    heightInput.value = record.rows;
+    renderGrid();
+
+    showBuilderView();
+    enterSolveMode(`Loaded "${record.name}" — try to solve it!`);
+  } catch (err) {
+    console.error('Failed to load maze:', err);
+    showStatus('bad', 'Could not load that maze — please try again.');
+  }
+}
+
+/**
+ * Delete a Personal maze (both its full record and its index entry).
+ * Community deletion is intentionally left out of this UI so one
+ * person can't wipe out mazes other people contributed.
+ */
+async function deletePersonalMaze(id) {
+  try {
+    await window.storage.delete('maze:' + id, false);
+    const index = await getMazeIndex(false);
+    await setMazeIndex(false, index.filter(entry => entry.id !== id));
+    renderLibrary(false);
+  } catch (err) {
+    console.error('Failed to delete maze:', err);
+  }
+}
+
+/** Build one maze card for the library list. */
+function buildLibraryCard(entry, shared) {
+  const card = document.createElement('div');
+  card.className = 'lib-card';
+
+  const title = document.createElement('div');
+  title.className = 'lib-card-title';
+  title.textContent = entry.name;
+
+  const meta = document.createElement('div');
+  meta.className = 'lib-card-meta';
+  meta.textContent = new Date(entry.savedAt).toLocaleString();
+
+  const actions = document.createElement('div');
+  actions.className = 'lib-card-actions';
+
+  const loadBtn = document.createElement('button');
+  loadBtn.className = 'primary';
+  loadBtn.textContent = '▶ Load & Solve';
+  loadBtn.addEventListener('click', () => loadSavedMaze(entry.id, shared));
+  actions.appendChild(loadBtn);
+
+  if (!shared) {
+    const delBtn = document.createElement('button');
+    delBtn.textContent = 'Delete';
+    delBtn.addEventListener('click', () => deletePersonalMaze(entry.id));
+    actions.appendChild(delBtn);
+  }
+
+  card.appendChild(title);
+  card.appendChild(meta);
+  card.appendChild(actions);
+  return card;
+}
+
+/** Render the full library list for a bucket, grouped by grid size. */
+async function renderLibrary(shared) {
+  libraryContent.innerHTML = '<p class="lib-empty">Loading…</p>';
+
+  let index;
+  try {
+    index = await getMazeIndex(shared);
+  } catch (err) {
+    console.error('Failed to load maze index:', err);
+    libraryContent.innerHTML = '<p class="lib-empty">Could not load saved mazes.</p>';
+    return;
+  }
+
+  if (index.length === 0) {
+    libraryContent.innerHTML =
+      `<p class="lib-empty">No ${shared ? 'community' : 'personal'} mazes saved yet.</p>`;
+    return;
+  }
+
+  // Group entries by "cols × rows" size.
+  const groups = new Map();
+  for (const entry of index) {
+    const label = `${entry.cols} \u00d7 ${entry.rows}`;
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(entry);
+  }
+
+  // Smallest mazes first; newest-saved first within each size group.
+  const sortedLabels = [...groups.keys()].sort((a, b) => {
+    const [aw, ah] = a.split(' \u00d7 ').map(Number);
+    const [bw, bh] = b.split(' \u00d7 ').map(Number);
+    return (aw * ah) - (bw * bh);
+  });
+
+  libraryContent.innerHTML = '';
+  for (const label of sortedLabels) {
+    const groupEl = document.createElement('div');
+    groupEl.className = 'lib-group';
+
+    const heading = document.createElement('h3');
+    heading.textContent = label;
+    groupEl.appendChild(heading);
+
+    const cardsEl = document.createElement('div');
+    cardsEl.className = 'lib-cards';
+    const entries = groups.get(label).sort((a, b) => b.savedAt - a.savedAt);
+    for (const entry of entries) cardsEl.appendChild(buildLibraryCard(entry, shared));
+    groupEl.appendChild(cardsEl);
+
+    libraryContent.appendChild(groupEl);
+  }
+}
+
+/* ---- Save modal wiring ---- */
+function openSaveModal() {
+  if (!start || !end) {
+    showStatus('bad', 'Set a Start and an End before saving your maze.');
+    return;
+  }
+  mazeNameInput.value = '';
+  saveModalError.textContent = '';
+  saveModalOverlay.classList.add('show');
+}
+
+function closeSaveModal() {
+  saveModalOverlay.classList.remove('show');
+}
+
+saveBtn.addEventListener('click', openSaveModal);
+saveCancelBtn.addEventListener('click', closeSaveModal);
+savePersonalBtn.addEventListener('click', () => saveCurrentMaze(mazeNameInput.value.trim(), false));
+saveCommunityBtn.addEventListener('click', () => saveCurrentMaze(mazeNameInput.value.trim(), true));
+
+// ---- Initial build on page load ----
+buildGrid(cols, rows);
+</script>
+</body>
+</html>
